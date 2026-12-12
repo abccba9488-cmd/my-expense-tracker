@@ -36,4 +36,6 @@
 - 大戶多空比、支撐/壓力皆為本站自建的近似邏輯，不是官方指標
 - 十大交易人系列 dataset 需要 FinMind Sponsor 等級（999元/月方案），本站既有訂閱已涵蓋
 
+**2026-12-12 資料源調整（FinMind 訂閱停止）**：十大交易人期貨/選擇權與 TW VIX 是 FinMind 付費 dataset，改用期交所官方下載——`crawl_taifex_futures_large_traders`/`crawl_taifex_option_large_traders`（POST `cht/3/largeTraderFutDown`/`largeTraderOptDown`，CSV、cp950，到期月份 `666666`→`week`、`999999`→`all`，交易人類別 0＝trader、1＝specific，`*_per` 自己用 部位÷全市場未沖銷×100 四捨五入到 1 位）、`crawl_taifex_option_vix`（GET `cht/7/getVixData?filesname=YYYYMMDD`，tab 分隔，時間欄是 `HHMMSScc`，跳過最後的 `Last 1 min AVG`）。三者都已用 2026-12-10 資料與 FinMind 版逐欄比對完全一致，log task 名稱去掉 `finmind_` 前綴。期貨/選擇權每日行情與三大法人（含小台/微台）仍走 FinMind `data_id` 查詢，免費 token 可用，沒動。下方回補腳本的十大交易人/VIX 部分仍是 FinMind 版，要回補舊日期需改呼叫新函式逐日跑。
+
 歷史回補：`python backfill_finmind.py --taifex --from-year 2018`（三大法人/十大交易人系列會自動把 `from_year` 夾到 2018，TW VIX 夾到 2026，因為 FinMind 更早沒有資料；期貨/選擇權每日行情可以填更早的年份；CNN Fear & Greed 不吃 `from_year`，一次呼叫就是全量同步，見上方說明）。

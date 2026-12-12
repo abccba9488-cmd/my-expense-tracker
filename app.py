@@ -20,6 +20,7 @@ import backtest_sweet_spot
 import chanlun
 import chip_peak
 import crawler
+import crawler_official
 import experts
 import portfolio_risk
 import scheduler as sched
@@ -674,12 +675,12 @@ def api_institutional_trades(code):
 @app.route('/api/stocks/<code>/institutional-trades/refresh', methods=['POST'])
 def api_institutional_trades_refresh(code):
     """個股詳情頁「補齊近5日資料」按鈕：任何登入使用者可觸發。重新爬近5個
-    曆日的三大法人資料——這是全市場一次性 bulk 抓取（見 crawler.py
-    crawl_finmind_institutional），code 參數不影響爬取範圍，只是沿用本站
-    「詳情頁按鈕觸發」的網址慣例。用途是修復已知缺口：finmind_institutional
+    曆日的三大法人資料——這是全市場一次性抓取（見 crawler_official.py
+    crawl_institutional，2026-12-12 起改用證交所/櫃買官方資料），code 參數不影響爬取範圍，只是沿用本站
+    「詳情頁按鈕觸發」的網址慣例。用途是修復已知缺口：三大法人
     排程若在 FinMind 當天資料尚未補齊時執行，會回報成功但只抓到部分股票，
     watchdog 只檢查「今天有沒有成功 log」、不檢查資料完不完整，不會自動抓到
-    這種情況（2026-08-15 實際發生過一次，見 CLAUDE.md）。crawl_finmind_institutional
+    這種情況（2026-08-15 實際發生過一次，見 CLAUDE.md）。crawl_institutional
     用 INSERT OR REPLACE，重跑安全冪等；非交易日呼叫會安全拿到 0 筆，無副作用。"""
     if 'user_id' not in session:
         return jsonify({'error': 'unauthorized'}), 401
@@ -687,7 +688,7 @@ def api_institutional_trades_refresh(code):
         today = datetime.now(_TZ).date()
         for i in range(5):
             d = today - timedelta(days=i)
-            crawler.crawl_finmind_institutional(d.strftime('%Y%m%d'))
+            crawler_official.crawl_institutional(d.strftime('%Y%m%d'))
     except Exception as e:
         return jsonify({'error': str(e)}), 500
     return jsonify({'ok': True})
@@ -2229,10 +2230,10 @@ _HEALTH_TASKS = [
     ('monthly_revenue',          '月營收'),
     ('quarterly',                '季財報'),
     ('announcements',            '自結公告'),
-    ('finmind_institutional',    '三大法人買賣超'),
-    ('finmind_margin',           '融資融券'),
-    ('finmind_holding',          '股權分散表'),
-    ('finmind_valuation',        'PER/PBR/殖利率'),
+    ('institutional',            '三大法人買賣超'),
+    ('margin',                   '融資融券'),
+    ('holding',                  '股權分散表'),
+    ('valuation',                'PER/PBR/殖利率'),
     ('finmind_dividend',         '股利政策'),
     ('finmind_dividend_result',  '除權息填息'),
     ('finmind_financials',       '財報補充(資產負債/現金流)'),

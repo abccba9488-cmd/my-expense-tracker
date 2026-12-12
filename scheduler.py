@@ -187,7 +187,7 @@ def _finmind_watchdog():
     db = SessionLocal()
     try:
         done = db.execute(
-            text("SELECT 1 FROM crawler_logs WHERE task='finmind_institutional' AND status='success'"
+            text("SELECT 1 FROM crawler_logs WHERE task='institutional' AND status='success'"
                  " AND message LIKE :pat LIMIT 1"),
             {'pat': f'{today_str}:%'},
         ).first()
@@ -203,12 +203,15 @@ def _finmind_job():
     跑完後重新計算 7 套達人的評分快取（expert_scores）。放在凌晨、股價/月營收/
     公告都跑完之後。"""
     import crawler
+    import crawler_official
     import experts
     today = datetime.now(_TZ).strftime('%Y%m%d')
-    for fn in (crawler.crawl_finmind_institutional, crawler.crawl_finmind_margin,
-               crawler.crawl_finmind_holding,
-               crawler.crawl_finmind_valuation, crawler.crawl_finmind_dividend,
-               crawler.crawl_finmind_dividend_result):
+    # 三大法人/融資融券/股權分散/PER-PBR switched to free TWSE/TPEX/TDCC sources
+    # on 2026-12-12 (FinMind subscription lapsed; bulk mode needs a paid plan).
+    # Dividend datasets still come from FinMind and fail without a valid token.
+    for fn in (crawler_official.crawl_institutional, crawler_official.crawl_margin,
+               crawler_official.crawl_holding, crawler_official.crawl_valuation,
+               crawler.crawl_finmind_dividend, crawler.crawl_finmind_dividend_result):
         try:
             fn(today)
         except Exception as e:
@@ -240,9 +243,12 @@ def _taifex_job():
     import crawler_taifex as ct
     import crawler_fear_greed as cfg
     today = datetime.now(_TZ).strftime('%Y%m%d')
+    # Large traders + VIX switched to TAIFEX official downloads on 2026-12-12
+    # (FinMind sponsor-only datasets); daily quotes still use FinMind data_id
+    # queries, which the free token tier allows.
     for fn in (ct.crawl_finmind_taifex_futures_daily, ct.crawl_finmind_taifex_option_daily,
-               ct.crawl_finmind_taifex_futures_large_traders, ct.crawl_finmind_taifex_option_large_traders,
-               ct.crawl_finmind_taifex_option_vix, cfg.crawl_fear_greed_index):
+               ct.crawl_taifex_futures_large_traders, ct.crawl_taifex_option_large_traders,
+               ct.crawl_taifex_option_vix, cfg.crawl_fear_greed_index):
         try:
             fn(today)
         except Exception as e:

@@ -101,8 +101,9 @@ def _get(url, *, headers=None, timeout=60, retries=3):
     return resp
 
 
-def _post(url, *, json=None, headers=None, timeout=15, retries=3):
-    """POST with UA rotation, jitter retry on 429/5xx."""
+def _post(url, *, json=None, data=None, headers=None, timeout=15, retries=3):
+    """POST with UA rotation, jitter retry on 429/5xx. Pass `data` (dict) for a
+    form-encoded body instead of JSON (e.g. TAIFEX download endpoints)."""
     global _req_count
     h = {
         'User-Agent': _get_ua(),
@@ -112,6 +113,9 @@ def _post(url, *, json=None, headers=None, timeout=15, retries=3):
         'Accept-Encoding': 'gzip, deflate',
         'Connection': 'keep-alive',
     }
+    if data is not None:
+        h['Content-Type'] = 'application/x-www-form-urlencoded'
+        h['Accept'] = 'text/html,text/csv,*/*'
     if headers:
         h.update(headers)
 
@@ -121,7 +125,7 @@ def _post(url, *, json=None, headers=None, timeout=15, retries=3):
 
     for attempt in range(retries):
         try:
-            resp = _session.post(url, json=json, headers=h, timeout=timeout)
+            resp = _session.post(url, json=json, data=data, headers=h, timeout=timeout)
         except requests.exceptions.RequestException as e:
             if attempt == retries - 1:
                 raise

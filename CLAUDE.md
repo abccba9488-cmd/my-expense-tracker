@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | 變數 | 必要性 | 用途 |
 |------|--------|------|
-| `FINMIND_TOKEN` | 達人選股/三大法人/期權籌碼等 FinMind 相關功能必要 | 沒設定會靜默失敗，見下方「排程」章節 |
+| `FINMIND_TOKEN` | 2026-12-12 起 FinMind 訂閱已停：三大法人/融資融券/股權分散/PER 改走 `crawler_official.py`（官方免費來源）不需要它；股利、財報補充、券商分點仍是 FinMind（bulk/付費 dataset），沒有付費方案會每天 failed；期權籌碼的每日行情與三大法人用 `data_id` 查詢，免費 token 可用，十大交易人與 VIX 已改期交所官方下載 | 沒設定會靜默失敗，見下方「排程」章節 |
 | `OPENROUTER_API_KEY` | 「AI 個股分析」功能才需要 | 見 `docs/announcements-ai.md`「AI 個股分析」，未設定則該功能無法使用（其餘功能不受影響） |
 | `OPENROUTER_MODEL` | 選用，預設 `perplexity/sonar` | 同上，覆寫 AI 個股分析用的模型 |
 
@@ -76,7 +76,7 @@ $new = $null
 for ($i = 0; $i -lt 15 -and -not $new; $i++) { Start-Sleep -Seconds 2; $new = (Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue).OwningProcess }
 "old=$old new=$new"
 ```
-重啟前確認沒有正在跑、會呼叫本站 API 的背景工作（例如 `/rate-announcements`）。**最後印出的 new PID 必須存在且跟 old 不同**——2026-10-25 曾發生舊版指令的 `Stop-Process`（沒加 `-ErrorAction Stop`）沒殺掉舊行程又沒報錯，新行程照樣啟動但 5000 port 仍由舊行程服務、API 回的是舊程式碼結果；現在改成殺不掉就直接報錯，並輪詢等新行程真的開始監聽（冷啟動常超過 8 秒）才印 PID。
+重啟前確認沒有正在跑、會呼叫本站 API 的背景工作（例如 `/rate-announcements`）。**最後印出的 new PID 必須存在且跟 old 不同**——2026-10-25 曾發生舊版指令的 `Stop-Process`（沒加 `-ErrorAction Stop`）沒殺掉舊行程又沒報錯，新行程照樣啟動但 5000 port 仍由舊行程服務、API 回的是舊程式碼結果；現在改成殺不掉就直接報錯，並輪詢等新行程真的開始監聽（冷啟動常超過 8 秒）才印 PID。**2026-12-12 又踩一次變形版**：腳本印出 `old=17084 new=12180` 看似成功，但 12180 其實是 12/4 開機自啟、一直佔著 5000 port 的舊行程（Windows 允許多個行程同時 bind 同一 port，`Get-NetTCPConnection` 當下只列出其中一個），新啟動的行程根本沒接手。重啟後一定要再跑 `Get-Process -Id $new | Select StartTime` 確認是剛剛啟動的；不是的話用 `Get-CimInstance Win32_Process -Filter "Name='python.exe'"` 找出所有 `app.py` 行程（看 CreationDate）全部殺掉再啟動。
 
 **改了 `experts.py`／`chanlun.py` 等計分邏輯，一定要重啟伺服器**：在跑的 Flask 行程還是舊程式碼，`POST /api/crawler/run/expert_scores` 會用舊邏輯重算，而且每天 17:00 排程也會用舊邏輯把結果蓋回去。想不經伺服器直接重算（約 2 分鐘）：`C:\Users\user\anaconda3\python.exe -c "import experts; experts.compute_expert_scores()"`。
 
@@ -100,11 +100,12 @@ for ($i = 0; $i -lt 15 -and -not $new; $i++) { Start-Sleep -Seconds 2; $new = (G
 app.py          Flask app + REST API endpoints + 初始化入口
 crawler.py      所有爬蟲函式（TWSE / TPEX / MOPS / FinMind / 董監持股 OpenAPI / 集保 OpenData＋MoneyDJ ETF成份股）
 finmind_client.py  FinMind API 薄封裝（crawler.py 的 crawl_finmind_* 函式呼叫）
+crawler_official.py  三大法人（證交所T86/櫃買dailyTrade）、融資融券（MI_MARGN/margin/balance）、PER/PBR/殖利率（BWIBBU_d/peQryDate）、股權分散（集保1-5，只有最新一週）——2026-12-12 取代對應的 crawl_finmind_*（舊函式保留未刪），寫同一批資料表、同單位；log task 名稱為 institutional/margin/holding/valuation
 technical.py    純 Python 技術指標（EMA/MACD/RSI/KD），達人選股股泰規則用
 chip_peak.py    純 Python 籌碼峰計算（POC/VAH/VAL，時間衰減＋法人品質加權），見「籌碼峰」章節
 chanlun.py      純 Python 纏論計算（K線合併/分型/筆/中樞/背馳/買賣點），見「纏論」章節
 experts.py      達人選股計分引擎（`SCORERS` 共 19 套：9 套公開規則 + 10 套實驗規則，其中 5 套 admin-only），見「達人選股」章節
-crawler_taifex.py    台指期貨/選擇權籌碼爬蟲（FinMind），見「期權籌碼分析」章節
+crawler_taifex.py    台指期貨/選擇權籌碼爬蟲（FinMind；十大交易人＋TW VIX 自 2026-12-12 改期交所官方 `largeTraderFutDown`/`largeTraderOptDown`/`getVixData`，`crawl_taifex_*`，與 FinMind 版逐欄驗證一致），見「期權籌碼分析」章節
 taifex_analysis.py   期權籌碼衍生計算（PC Ratio/支撐壓力/大戶多空比），見「期權籌碼分析」章節
 crawler_fear_greed.py  CNN Fear & Greed Index 爬蟲（唯一非台股/非FinMind資料源），見「期權籌碼分析」章節
 force_kline.py           純 Python 力道K線分數計算（個人專屬實驗功能，尚未接前端），見「力道K線」章節
@@ -261,8 +262,8 @@ data/stocks.db         SQLite 資料庫（自動建立）
 | Q3 | 11 月每天 23:00（公告期限 11/14） |
 | Q4 | 隔年 3 月每天 23:00（公告期限 3/31） |
 | 季財報（watchdog，2026-08-05 新增） | 公告月份內每天 23:00–06:00 每 30 分鐘檢查一次，若今天還沒有成功的 `quarterly` log 就補跑（`_quarterly_watchdog`），跟月營收 watchdog 同一套邏輯 |
-| 達人選股（FinMind 增量 + 重算分數） | 每天 17:00（股價爬蟲與 watchdog 之後），見「達人選股」章節 |
-| 達人選股（FinMind，watchdog，2026-07-16 新增） | 週一〜五 17:00 起每 30 分鐘檢查一次，若當天還沒有成功的 `finmind_institutional` log 就補跑整個 `_finmind_job()`（`_finmind_watchdog`，啟動時也會立即跑一次），跟 `_daily_price_watchdog` 同一個模式，補的是「程序在 17:00 當下沒在跑」這種情況 |
+| 達人選股（官方來源增量 + FinMind 股利 + 重算分數） | 每天 17:00（股價爬蟲與 watchdog 之後），見「達人選股」章節；`_finmind_job()` 名稱沿用，但三大法人/融資融券/股權分散/PER 已改呼叫 `crawler_official` |
+| 達人選股（FinMind，watchdog，2026-07-16 新增） | 週一〜五 17:00 起每 30 分鐘檢查一次，若當天還沒有成功的 `institutional` log（2026-12-12 前是 `finmind_institutional`）就補跑整個 `_finmind_job()`（`_finmind_watchdog`，啟動時也會立即跑一次），跟 `_daily_price_watchdog` 同一個模式，補的是「程序在 17:00 當下沒在跑」這種情況 |
 | 達人選股（financial_extra） | 與官方季報同月份、每天 23:30（比官方季報 job 晚 30 分） |
 | 券商分點進出（2026-07-22 新增） | 週一〜五 17:30（達人選股 FinMind job 之後），只對目前有人自選的股票抓當天，見「券商分點進出」章節 |
 | 期權籌碼（期貨/選擇權每日行情＋十大交易人，2026-08-20 新增） | 週一〜五 17:00（`_taifex_job`，跟達人選股 FinMind 同批次，資料約16:30更新），見「期權籌碼分析」章節 |
