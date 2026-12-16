@@ -954,8 +954,9 @@ table.dataTable tbody td {
 .pm-bull .pm-hint { color: #ef4444; }
 .pm-bear .pm-hint { color: #22c55e; }
 .pm-volatile .pm-hint { color: #f59e0b; }
+.intraday-card .premarket-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pm-unknown .pm-text, .pm-unknown .pm-hint { color: var(--text2); font-weight: 400; }
-@media (max-width: 768px) { .premarket-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .premarket-body, .intraday-card .premarket-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ── 投資檢查表 (detail page) ── */
 .ck-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }

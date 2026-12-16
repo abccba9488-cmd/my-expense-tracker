@@ -225,6 +225,64 @@ document.getElementById('premarket-toggle').addEventListener('click', e => {
 });
 document.getElementById('premarket-refresh').addEventListener('click', () => loadPremarket(true));
 
+/* ── 開盤 15 分鐘 / 收盤檢查 (intraday.py) ── */
+const _INTRADAY = {
+  open:  { steps: [['shape', '① 開盤樣子'], ['volume', '② 預估量'], ['range', '③ 前15分高低']],
+           // Taipei minutes window to show the card / auto-refresh it
+           show: [9 * 60, 24 * 60], refresh: [9 * 60, 9 * 60 + 20], every: 30 },
+  close: { steps: [['last5', '① 尾盤集合競價'], ['position', '② 收盤位置'], ['inst', '③ 三大法人']],
+           show: [13 * 60 + 20, 24 * 60], refresh: [13 * 60 + 20, 15 * 60 + 45], every: 60 },
+};
+const _intradayTimer = {};
+
+function _tpeNow() {
+  const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+  return { day: t.getDay(), m: t.getHours() * 60 + t.getMinutes() };
+}
+
+async function loadIntraday(kind, force = false) {
+  const cfg = _INTRADAY[kind];
+  const card = document.getElementById(`intraday-${kind}-card`);
+  clearTimeout(_intradayTimer[kind]);
+  const now = _tpeNow();
+  const weekday = now.day >= 1 && now.day <= 5;
+  if (!force && !(weekday && now.m >= cfg.show[0] && now.m < cfg.show[1])) { card.classList.add('hidden'); return; }
+  const btn = card.querySelector('.premarket-refresh');
+  btn.disabled = true;
+  let d;
+  try {
+    d = await fetch(`/api/intraday/${kind}` + (force ? '?force=1' : '')).then(r => r.json());
+  } catch (_) { btn.disabled = false; return; }
+  btn.disabled = false;
+  if (!d.trading) { card.classList.add('hidden'); return; }
+  card.querySelector('.premarket-verdict').textContent = d.summary.verdict;
+  card.querySelector('.taiex-meta').textContent = '更新 ' + d.generated_at.slice(11, 16);
+  card.querySelector('.premarket-body').innerHTML = cfg.steps.map(([k, label]) => {
+    const it = d.items[k] || { status: 'unknown', text: '—' };
+    return `<div class="premarket-item pm-${it.status}">
+      <div class="pm-step">${label}</div>
+      <div class="pm-text">${_escapeHtml(it.text)}</div>
+      <div class="pm-hint">${_escapeHtml(it.hint || '')}</div></div>`;
+  }).join('');
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(`intraday_${kind}_collapsed`) === '1'; } catch (_) {}
+  card.classList.toggle('collapsed', collapsed);
+  card.classList.remove('hidden');
+  if (weekday && now.m >= cfg.refresh[0] && now.m < cfg.refresh[1]) {
+    _intradayTimer[kind] = setTimeout(() => loadIntraday(kind), cfg.every * 1000);
+  }
+}
+
+['open', 'close'].forEach(kind => {
+  const card = document.getElementById(`intraday-${kind}-card`);
+  card.querySelector('.premarket-head').addEventListener('click', e => {
+    if (e.target.classList.contains('premarket-refresh')) return;
+    card.classList.toggle('collapsed');
+    try { localStorage.setItem(`intraday_${kind}_collapsed`, card.classList.contains('collapsed') ? '1' : '0'); } catch (_) {}
+  });
+  card.querySelector('.premarket-refresh').addEventListener('click', () => loadIntraday(kind, true));
+});
+
 /* ── TAIEX overview card ── */
 const _TAIEX_COLLAPSED_KEY = 'taiex_collapsed';
 
@@ -5126,6 +5184,8 @@ const TASK_LABEL = {
   quarterly:       '季財報更新',
   announcements:   '自結公告更新',
   premarket:       '開盤前檢查',
+  intraday_open:   '開盤15分鐘',
+  intraday_close:  '收盤檢查',
   stock_ai_analysis: 'AI個股分析',
   init:            '初始化',
 };
@@ -6248,6 +6308,8 @@ initAboutDot();
 loadMarketSummary();
 loadTaiex();
 loadPremarket();
+loadIntraday('open');
+loadIntraday('close');
 initAuth();
 setInterval(loadStats, 60000);
 initNotifyPoller();

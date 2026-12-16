@@ -253,6 +253,25 @@ def _premarket_job():
         logger.error('premarket job failed: %s', e)
 
 
+def _intraday_job(kind):
+    """開盤 15 分鐘（09:16）／收盤檢查（15:35，等三大法人公布）：桌面＋Telegram 通知，
+    寫 crawler_logs（task='intraday_open'/'intraday_close'）讓開著的網頁也跳通知。"""
+    import intraday
+    import premarket
+    from crawler import _log
+    try:
+        data = intraday.build(kind, force=True)
+        if not data['trading']:
+            logger.info('intraday %s: no TAIEX data today (holiday?) — skip', kind)
+            return
+        title, body = intraday.notify_text(data)
+        _log(f'intraday_{kind}', 'success', data['summary']['verdict'])
+        premarket.notify_desktop(title, body)
+        premarket.notify_telegram(title, body)
+    except Exception as e:
+        logger.error('intraday %s job failed: %s', kind, e)
+
+
 def _taifex_job():
     """期權籌碼：期貨/選擇權每日行情＋十大交易人未沖銷部位＋TW VIX＋CNN
     Fear & Greed Index。這幾個 FinMind dataset 約16:30更新，17:00跟
@@ -431,6 +450,8 @@ def start():
 
     # 開盤前 4 步檢查：08:45（試撮 08:30 開始，留 15 分鐘讓家數穩定）
     _scheduler.add_job(_premarket_job, CronTrigger(day_of_week='mon-fri', hour=8, minute=45))
+    _scheduler.add_job(_intraday_job, CronTrigger(day_of_week='mon-fri', hour=9, minute=16), args=['open'])
+    _scheduler.add_job(_intraday_job, CronTrigger(day_of_week='mon-fri', hour=15, minute=35), args=['close'])
 
     _scheduler.start()
     logger.info('Scheduler started')
