@@ -956,3 +956,24 @@ table.dataTable tbody td {
 .pm-volatile .pm-hint { color: #f59e0b; }
 .pm-unknown .pm-text, .pm-unknown .pm-hint { color: var(--text2); font-weight: 400; }
 @media (max-width: 768px) { .premarket-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── 投資檢查表 (detail page) ── */
+.ck-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
+.ck-score { font-size: 28px; font-weight: 800; }
+.ck-score small { font-size: 13px; font-weight: 400; color: var(--text2); }
+.ck-rating { font-size: 16px; font-weight: 700; }
+.ck-muted { font-size: 12px; color: var(--text2); }
+.ck-veto { background: rgba(239, 68, 68, .12); border: 1px solid #ef4444; border-radius: 8px;
+  padding: 6px 10px; margin-bottom: 10px; font-size: 13px; }
+.ck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+.ck-section { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.ck-sec-head { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; }
+.ck-sec-pts small { font-weight: 400; color: var(--text2); font-size: 11px; }
+.ck-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ck-table td { padding: 3px 4px; border-top: 1px solid var(--border); vertical-align: top; }
+.ck-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ck-pts { text-align: right; white-space: nowrap; color: var(--text2); }
+.ck-detail { color: var(--text2); font-size: 12px; }
+.ck-na td { color: var(--text2); }
+.ck-foot { margin-top: 10px; }
+@media (max-width: 768px) { .ck-grid { grid-template-columns: 1fr; } .ck-detail { display: none; } }

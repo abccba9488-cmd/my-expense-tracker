@@ -1784,10 +1784,11 @@ def crawl_finmind_financials(year: int, quarter: int):
         不需要調整。
       - 現金流量表（operating_cash_flow/interest_expense/capex，來自
         TaiwanStockCashFlowsStatement）：依台灣官方揭露慣例是「年初至今累計
-        值」，每季都要減去同年度前面已存的單季值才能還原成單季值——Q1 本身
-        即為單季不用處理；Q2 減去 Q1；Q3 減去 Q2；Q4 減去 Q3。因為排程保證
-        同一年度的季別依序（Q1→Q2→Q3→Q4）爬取，處理 Qn 時前面幾季在
-        financial_extra 裡必定已經是還原後的單季值，可以直接當減項來源。"""
+        值」，每季都要減去同年度「前面所有季」已存的單季值總和才能還原成單季
+        值——Q1 不用處理；Q2 減 Q1；Q3 減 Q1+Q2；Q4 減 Q1+Q2+Q3。
+        （2026-12-16 修正：原本 Q3 只減 Q2、Q4 只減 Q3，2026Q3 因此存成
+        「Q1+Q3」，由 database.py 的 fix_cf_q3_subtrahend migration 修復。）
+        任何一個前季缺值就存 NULL，不再把年初累計值當成單季值存進去。"""
     period_end = f'{year}-{_QUARTER_END[quarter]}'
     _log('finmind_financials', 'running', f'{year}Q{quarter}')
     db = SessionLocal()
@@ -1809,15 +1810,19 @@ def crawl_finmind_financials(year: int, quarter: int):
         cf = _pivot('TaiwanStockCashFlowsStatement', _CF_KEYS)
 
         def _de_cumulate_cf(val, code, field):
-            """Subtract this year's prior quarter's already-stored (single-
-            quarter) value for a year-to-date cumulative cash-flow-statement
-            field. Q1 needs no adjustment."""
+            """YTD cumulative -> single quarter: subtract the SUM of this year's
+            already-stored single-quarter values for Q1..Q(n-1). If any of
+            them is missing the true single-quarter value is unknowable, so
+            return None rather than storing a cumulative figure."""
             if val is None or quarter == 1:
                 return val
-            prev = db.query(FinancialExtra).filter_by(stock_code=code, year=year, quarter=quarter - 1).first()
-            if prev is None or getattr(prev, field) is None:
-                return val
-            return val - getattr(prev, field)
+            prior = 0
+            for q in range(1, quarter):
+                row = db.query(FinancialExtra).filter_by(stock_code=code, year=year, quarter=q).first()
+                if row is None or getattr(row, field) is None:
+                    return None
+                prior += getattr(row, field)
+            return val - prior
 
         records = []
         for code in set(bs) | set(fs) | set(cf):

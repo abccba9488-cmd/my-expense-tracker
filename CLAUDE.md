@@ -112,6 +112,7 @@ crawler_fear_greed.py  CNN Fear & Greed Index 爬蟲（唯一非台股/非FinMin
 force_kline.py           純 Python 力道K線分數計算（個人專屬實驗功能，尚未接前端），見「力道K線」章節
 backtest_force_kline.py  力道K線訊號回測腳本（僅本機CLI，不寫DB），見「力道K線」章節
 backtest_chanlun_chippeak.py  纏論買點+籌碼峰VAL/VAH+營收飆股進出場模擬（僅本機CLI，不寫DB），見「纏論買點×籌碼峰回測」章節
+checklist.py    個股「投資檢查表」100 分制（營收15/EPS15/現金流15/負債15/業外10/股價異常20/後續追蹤10，85/70/50 對應 🔴🟠🟡🟢），`GET /api/stocks/<code>/checklist`，詳情頁 `#stock-checklist-card`。缺資料的項目不計入分母（`coverage` 標示可計分滿分）；金融保險業跳過負債項；業外項是用「業外損益占稅前比重」代理處分資產（沒有處分明細資料）
 premarket.py    開盤前 4 步檢查（美股/VIX 走 Yahoo spark、試撮走 TWSE MIS 逐股 `pz` vs `y`、台指期夜盤走期交所 futDataDown 盤後列），不寫 DB、記憶體快取；`GET /api/premarket`，首頁 `#premarket-card`，08:45 排程送 Windows 桌面通知＋寫 `premarket` log 讓開著的網頁也跳通知。Yahoo 刻意不走 `_get()`（瀏覽器式標頭會被 429）；MIS `getStatis.jsp` 在試撮時段是空的，所以逐股算家數（約 12 秒）
 portfolio_risk.py  投資組合壓力測試（自選股整包風險分析），見「投資組合壓力測試」章節
 backtest_*.py   各策略回測，全部是獨立唯讀 CLI（不寫 DB、不經 Flask），結果輸出同名 *_result.json / *.log（不進 git）
@@ -202,6 +203,7 @@ data/stocks.db         SQLite 資料庫（自動建立）
 11. `ALTER TABLE expert_scores ADD COLUMN entered_at DATE / transition VARCHAR(10)`（股泰多方/空方訊號的入榜日期＋翻轉標記，見「達人選股」章節）
 12. `backfill_price_change`：一次性回填 `daily_prices.change`/`change_pct`（某段期間曾因（已修復的）程式問題留空，用該股前一交易日收盤價回推補上，OHLCV 本身沒問題）
 13. `fix_finmind_decumulate`：修復 `financial_extra` 被舊版 `crawl_finmind_financials()` 錯誤處理的 Q4/累計值問題（詳見 `database.py` 的 `_fix_finmind_decumulate()` docstring）——損益表三欄（`gross_profit`/`cost_of_goods_sold`/`pretax_income`）FinMind 每季給的本來就是單季值，舊版誤當成「Q4=年度累計」多扣一次 Q1+Q2+Q3，修復前全庫 86% 的 Q4 毛利率是負的；現金流量表三欄（`operating_cash_flow`/`interest_expense`/`capex`）依台灣官方揭露慣例才是「年初至今累計」，舊版從未處理 Q2/Q3、Q4 又用錯減項。修復後兩組欄位的處理邏輯完全對調（前者不調整、後者逐季減去前一季），`crawl_finmind_financials()` 已同步修正，這個 migration 只補救歷史資料
+14. `fix_cf_q3_subtrahend`（2026-12-16）：`crawl_finmind_financials()` 現金流還原單季時 Q3 只減 Q2（應減 Q1+Q2），2026Q3 存成「Q1+Q3」；修正為 存值−Q1，Q1/Q2 缺值的改 NULL（48 檔）。爬蟲已改成減去所有前季總和、任一前季缺值就存 NULL
 
 ## _SUMMARY_SQL 欄位索引（r[0]–r[22]）
 

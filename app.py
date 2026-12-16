@@ -18,6 +18,7 @@ import backtest_chanlun_chippeak
 import backtest_signal_combos
 import backtest_sweet_spot
 import chanlun
+import checklist
 import chip_peak
 import crawler
 import crawler_official
@@ -851,6 +852,17 @@ def api_stock_health(code):
     db = SessionLocal()
     try:
         return jsonify(experts.compute_holding_health(db, code))
+    finally:
+        db.close()
+
+
+@app.route('/api/stocks/<code>/checklist')
+def api_stock_checklist(code):
+    """注意股投資檢查表（checklist.py）：100 分制，缺資料的項目不計入分母。"""
+    db = SessionLocal()
+    try:
+        r = checklist.compute(db, code)
+        return (jsonify(r), 200) if r else (jsonify({'error': 'not found'}), 404)
     finally:
         db.close()
 

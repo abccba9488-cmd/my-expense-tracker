@@ -985,6 +985,38 @@ def init_db():
             conn.execute(text("INSERT INTO schema_migrations(name) VALUES('fix_finmind_decumulate')"))
             conn.commit()
 
+    # Migration: crawl_finmind_financials() used to de-cumulate cash-flow
+    # fields by subtracting only the PREVIOUS quarter (Q3 - Q2) instead of all
+    # prior quarters (Q3 - Q1 - Q2), so every Q3 row written after
+    # fix_finmind_decumulate (only 2026Q3, crawled 2026-11-30) holds Q1+Q3.
+    # True Q3 = stored - Q1. If Q1 or Q2 was missing at crawl time the stored
+    # value is unrecoverable (raw YTD or unknown subtrahend) -> NULL. No Q4
+    # row was written after that migration, so Q4 needs no repair. Can't
+    # re-fetch instead: FinMind's bulk mode needs the lapsed paid plan.
+    with engine.connect() as conn:
+        done = conn.execute(text(
+            "SELECT COUNT(*) FROM schema_migrations WHERE name='fix_cf_q3_subtrahend'"
+        )).scalar()
+        if not done:
+            since = conn.execute(text(
+                "SELECT applied_at FROM schema_migrations WHERE name='fix_finmind_decumulate'"
+            )).scalar()
+            if since:
+                for f in ('operating_cash_flow', 'interest_expense', 'capex'):
+                    conn.execute(text(f'''
+                        UPDATE financial_extra SET {f} = (
+                            SELECT CASE WHEN q1.{f} IS NOT NULL AND q2.{f} IS NOT NULL
+                                        THEN financial_extra.{f} - q1.{f} END
+                            FROM financial_extra q1, financial_extra q2
+                            WHERE q1.stock_code = financial_extra.stock_code AND q1.year = financial_extra.year
+                              AND q1.quarter = 1
+                              AND q2.stock_code = financial_extra.stock_code AND q2.year = financial_extra.year
+                              AND q2.quarter = 2)
+                        WHERE quarter = 3 AND {f} IS NOT NULL AND updated_at > :since
+                    '''), {'since': since})
+            conn.execute(text("INSERT INTO schema_migrations(name) VALUES('fix_cf_q3_subtrahend')"))
+            conn.commit()
+
     # Migration: add new announcements columns (redesigned, AI-free crawler)
     with engine.connect() as conn:
         for col, coltype in (('price_at_announce', 'REAL'), ('prior_year_eps', 'REAL'),

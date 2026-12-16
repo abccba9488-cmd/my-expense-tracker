@@ -576,6 +576,52 @@ async function loadStockDetail(code) {
     loadStockAiAnalysis(code);
   }
   loadStockNote(code);
+  loadStockChecklist(code);
+}
+
+/* ── 投資檢查表 (checklist.py, 100-point attention-stock screen) ── */
+const _CK_ICON = { ok: '✅', warn: '⚠️', bad: '❌', na: '—' };
+
+async function loadStockChecklist(code) {
+  const card = document.getElementById('stock-checklist-card');
+  const body = document.getElementById('stock-checklist-body');
+  body.innerHTML = '<div class="ck-muted">計算中…</div>';
+  card.classList.remove('hidden');
+  let d;
+  try {
+    const r = await fetch(`/api/stocks/${code}/checklist`);
+    if (!r.ok) throw new Error();
+    d = await r.json();
+  } catch (_) { body.innerHTML = '<div class="ck-muted">無法計算</div>'; return; }
+  if (String(state.currentCode) !== String(code)) return;  // user moved on
+  const a = d.as_of || {};
+  document.getElementById('stock-checklist-asof').textContent =
+    `營收 ${a.revenue || '—'}｜財報 ${a.quarter || '—'}｜股價 ${a.price || '—'}`;
+  const esc = _escapeHtml;
+  const veto = d.vetoes.length
+    ? `<div class="ck-veto">⛔ 一票否決：${d.vetoes.map(esc).join('、')}（評級最高只給 🟡）</div>` : '';
+  const sections = d.sections.map(sec => {
+    const rows = sec.checks.map(c => `<tr class="ck-${c.status}">
+        <td>${_CK_ICON[c.status]} ${esc(c.label)}</td>
+        <td class="ck-val">${esc(String(c.value))}</td>
+        <td class="ck-pts">${c.points == null ? '—' : `${c.points}/${c.max}`}</td>
+        <td class="ck-detail">${esc(c.detail || '')}</td></tr>`).join('');
+    const pts = sec.available ? `${sec.earned} / ${sec.available}` : '不計分';
+    return `<div class="ck-section">
+      <div class="ck-sec-head"><span>${esc(sec.title)}</span><span class="ck-sec-pts">${pts}<small>（滿分 ${sec.max}）</small></span></div>
+      ${sec.note ? `<div class="ck-muted">${esc(sec.note)}</div>` : ''}
+      ${rows ? `<table class="ck-table">${rows}</table>` : ''}</div>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="ck-summary">
+      <span class="ck-score">${d.score ?? '—'}<small> 分</small></span>
+      <span class="ck-rating">${esc(d.rating || '資料不足')}</span>
+      <span class="ck-muted">可計分項目 ${d.coverage}/100 分，得 ${d.earned} 分換算百分比；缺資料的項目不扣分</span>
+    </div>
+    ${veto}
+    <div class="ck-grid">${sections}</div>
+    <div class="ck-muted ck-foot">需人工確認的否決條件：${d.manual_vetoes.map(esc).join('；')}。<br>
+      本檢查表是自訂的研究篩選，不是證交所評級，分數僅供參考。</div>`;
 }
 
 /* ── AI 個股分析（admin only） ── */
