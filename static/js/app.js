@@ -176,6 +176,55 @@ async function loadMarketSummary() {
   }
 }
 
+/* ── 開盤前檢查 (pre-market 4-step checklist, premarket.py) ── */
+const _PREMARKET_COLLAPSED_KEY = 'premarket_collapsed';
+const _PM_STEPS = [['us', '① 美股'], ['vix', '② VIX'], ['trial', '③ 試撮'], ['night', '④ 台指期夜盤']];
+let _premarketTimer = null;
+
+async function loadPremarket(force = false) {
+  const btn = document.getElementById('premarket-refresh');
+  btn.disabled = true;
+  let d;
+  try {
+    d = await fetch('/api/premarket' + (force ? '?force=1' : '')).then(r => r.json());
+  } catch (_) { btn.disabled = false; return; }
+  btn.disabled = false;
+  const card = document.getElementById('premarket-card');
+  document.getElementById('premarket-verdict').textContent = d.summary.verdict;
+  document.getElementById('premarket-time').textContent = '更新 ' + d.generated_at.slice(11, 16);
+  document.getElementById('premarket-body').innerHTML = _PM_STEPS.map(([k, label]) => {
+    const it = d.items[k] || { status: 'unknown', text: '—' };
+    return `<div class="premarket-item pm-${it.status}">
+      <div class="pm-step">${label}</div>
+      <div class="pm-text">${_escapeHtml(it.text)}</div>
+      <div class="pm-hint">${_escapeHtml(it.hint || '')}</div></div>`;
+  }).join('');
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(_PREMARKET_COLLAPSED_KEY) === '1'; } catch (_) {}
+  card.classList.toggle('collapsed', collapsed);
+  card.classList.remove('hidden');
+  _schedulePremarketRefresh();
+}
+
+// Trial matching changes every few seconds between 08:30 and 09:00 (Taipei);
+// refresh the card once a minute only inside that window.
+function _schedulePremarketRefresh() {
+  clearTimeout(_premarketTimer);
+  const tpe = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+  const m = tpe.getHours() * 60 + tpe.getMinutes();
+  if (tpe.getDay() >= 1 && tpe.getDay() <= 5 && m >= 8 * 60 + 25 && m < 9 * 60 + 5) {
+    _premarketTimer = setTimeout(() => loadPremarket(), 60 * 1000);
+  }
+}
+
+document.getElementById('premarket-toggle').addEventListener('click', e => {
+  if (e.target.id === 'premarket-refresh') return;
+  const card = document.getElementById('premarket-card');
+  card.classList.toggle('collapsed');
+  try { localStorage.setItem(_PREMARKET_COLLAPSED_KEY, card.classList.contains('collapsed') ? '1' : '0'); } catch (_) {}
+});
+document.getElementById('premarket-refresh').addEventListener('click', () => loadPremarket(true));
+
 /* ── TAIEX overview card ── */
 const _TAIEX_COLLAPSED_KEY = 'taiex_collapsed';
 
@@ -5030,6 +5079,7 @@ const TASK_LABEL = {
   monthly_revenue: '月營收更新',
   quarterly:       '季財報更新',
   announcements:   '自結公告更新',
+  premarket:       '開盤前檢查',
   stock_ai_analysis: 'AI個股分析',
   init:            '初始化',
 };
@@ -6151,6 +6201,7 @@ initNotifications();
 initAboutDot();
 loadMarketSummary();
 loadTaiex();
+loadPremarket();
 initAuth();
 setInterval(loadStats, 60000);
 initNotifyPoller();

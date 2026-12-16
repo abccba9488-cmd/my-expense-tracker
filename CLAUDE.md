@@ -28,6 +28,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | 變數 | 必要性 | 用途 |
 |------|--------|------|
 | `FINMIND_TOKEN` | 2026-12-12 起 FinMind 訂閱已停：三大法人/融資融券/股權分散/PER 改走 `crawler_official.py`（官方免費來源）不需要它；股利、財報補充、券商分點仍是 FinMind（bulk/付費 dataset），沒有付費方案會每天 failed；期權籌碼的每日行情與三大法人用 `data_id` 查詢，免費 token 可用，十大交易人與 VIX 已改期交所官方下載 | 沒設定會靜默失敗，見下方「排程」章節 |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | 選用 | 開盤前檢查 08:45 的 Telegram 推播（`premarket.notify_telegram`），沒設定就只跳桌面通知；chat id 用 `tg_chat_id.py` 查（先傳訊息給機器人）。跟 `FINMIND_TOKEN` 一樣，Claude Code 重啟伺服器時要先從 User 環境變數載入 |
 | `OPENROUTER_API_KEY` | 「AI 個股分析」功能才需要 | 見 `docs/announcements-ai.md`「AI 個股分析」，未設定則該功能無法使用（其餘功能不受影響） |
 | `OPENROUTER_MODEL` | 選用，預設 `perplexity/sonar` | 同上，覆寫 AI 個股分析用的模型 |
 
@@ -70,7 +71,7 @@ C:\Users\user\anaconda3\python.exe -m py_compile app.py crawler.py   # Python �
 $old = Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique
 foreach ($p in $old) { Stop-Process -Id $p -Force -Confirm:$false -ErrorAction Stop }
 Start-Sleep -Seconds 2
-$env:FINMIND_TOKEN = [Environment]::GetEnvironmentVariable("FINMIND_TOKEN","User")
+foreach ($n in 'FINMIND_TOKEN','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID') { Set-Item "env:$n" ([Environment]::GetEnvironmentVariable($n,"User")) }
 Start-Process -FilePath "C:\Users\user\anaconda3\python.exe" -ArgumentList "app.py" -WorkingDirectory "C:\Users\user\Documents\claude\VSCode\stock-analysis" -WindowStyle Minimized
 $new = $null
 for ($i = 0; $i -lt 15 -and -not $new; $i++) { Start-Sleep -Seconds 2; $new = (Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue).OwningProcess }
@@ -111,6 +112,7 @@ crawler_fear_greed.py  CNN Fear & Greed Index 爬蟲（唯一非台股/非FinMin
 force_kline.py           純 Python 力道K線分數計算（個人專屬實驗功能，尚未接前端），見「力道K線」章節
 backtest_force_kline.py  力道K線訊號回測腳本（僅本機CLI，不寫DB），見「力道K線」章節
 backtest_chanlun_chippeak.py  纏論買點+籌碼峰VAL/VAH+營收飆股進出場模擬（僅本機CLI，不寫DB），見「纏論買點×籌碼峰回測」章節
+premarket.py    開盤前 4 步檢查（美股/VIX 走 Yahoo spark、試撮走 TWSE MIS 逐股 `pz` vs `y`、台指期夜盤走期交所 futDataDown 盤後列），不寫 DB、記憶體快取；`GET /api/premarket`，首頁 `#premarket-card`，08:45 排程送 Windows 桌面通知＋寫 `premarket` log 讓開著的網頁也跳通知。Yahoo 刻意不走 `_get()`（瀏覽器式標頭會被 429）；MIS `getStatis.jsp` 在試撮時段是空的，所以逐股算家數（約 12 秒）
 portfolio_risk.py  投資組合壓力測試（自選股整包風險分析），見「投資組合壓力測試」章節
 backtest_*.py   各策略回測，全部是獨立唯讀 CLI（不寫 DB、不經 Flask），結果輸出同名 *_result.json / *.log（不進 git）
 scheduler.py    APScheduler 排程（BackgroundScheduler，Asia/Taipei）
@@ -264,6 +266,7 @@ data/stocks.db         SQLite 資料庫（自動建立）
 | 季財報（watchdog，2026-08-05 新增） | 公告月份內每天 23:00–06:00 每 30 分鐘檢查一次，若今天還沒有成功的 `quarterly` log 就補跑（`_quarterly_watchdog`），跟月營收 watchdog 同一套邏輯 |
 | 達人選股（官方來源增量 + FinMind 股利 + 重算分數） | 每天 17:00（股價爬蟲與 watchdog 之後），見「達人選股」章節；`_finmind_job()` 名稱沿用，但三大法人/融資融券/股權分散/PER 已改呼叫 `crawler_official` |
 | 達人選股（FinMind，watchdog，2026-07-16 新增） | 週一〜五 17:00 起每 30 分鐘檢查一次，若當天還沒有成功的 `institutional` log（2026-12-12 前是 `finmind_institutional`）就補跑整個 `_finmind_job()`（`_finmind_watchdog`，啟動時也會立即跑一次），跟 `_daily_price_watchdog` 同一個模式，補的是「程序在 17:00 當下沒在跑」這種情況 |
+| 開盤前檢查（2026-12-16 新增） | 週一〜五 08:45（`_premarket_job`），台灣端兩項都抓不到（假日）就不通知 |
 | 達人選股（financial_extra） | 與官方季報同月份、每天 23:30（比官方季報 job 晚 30 分） |
 | 券商分點進出（2026-07-22 新增） | 週一〜五 17:30（達人選股 FinMind job 之後），只對目前有人自選的股票抓當天，見「券商分點進出」章節 |
 | 期權籌碼（期貨/選擇權每日行情＋十大交易人，2026-08-20 新增） | 週一〜五 17:00（`_taifex_job`，跟達人選股 FinMind 同批次，資料約16:30更新），見「期權籌碼分析」章節 |

@@ -23,6 +23,7 @@ import crawler
 import crawler_official
 import experts
 import portfolio_risk
+import premarket
 import scheduler as sched
 import taifex_analysis
 from database import (
@@ -1344,6 +1345,13 @@ def api_taifex_vix_history():
     finally:
         db.close()
 
+
+
+@app.route('/api/premarket')
+def api_premarket():
+    """開盤前 4 步檢查快照（premarket.py）：美股、VIX、試撮、台指期夜盤。
+    Public like /api/market/index. ?force=1 bypasses the 60s cache."""
+    return jsonify(premarket.build(force=request.args.get('force') == '1'))
 
 
 @app.route('/api/market/index')

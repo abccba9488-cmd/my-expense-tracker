@@ -233,6 +233,26 @@ def _finmind_job():
         logger.error('compute_expert_scores failed: %s', e)
 
 
+def _premarket_job():
+    """開盤前 4 步檢查：08:45 抓美股/VIX/試撮/夜盤，送 Windows 桌面通知，並寫一筆
+    crawler_logs（task='premarket'），讓開著網站的瀏覽器也經由既有的
+    pollCrawlerNotify() 跳通知。"""
+    import premarket
+    from crawler import _log
+    try:
+        data = premarket.build(force=True)
+        it = data['items']
+        if it['trial']['status'] == 'unknown' and it['night']['status'] == 'unknown':
+            logger.info('premarket: no Taiwan-side data today (holiday?) — skip')
+            return
+        title, body = premarket.notify_text(data)
+        _log('premarket', 'success', data['summary']['verdict'])
+        premarket.notify_desktop(title, body)
+        premarket.notify_telegram(title, body)
+    except Exception as e:
+        logger.error('premarket job failed: %s', e)
+
+
 def _taifex_job():
     """期權籌碼：期貨/選擇權每日行情＋十大交易人未沖銷部位＋TW VIX＋CNN
     Fear & Greed Index。這幾個 FinMind dataset 約16:30更新，17:00跟
@@ -408,6 +428,9 @@ def start():
     _scheduler.add_job(lambda: _finmind_financials_job(2), CronTrigger(month=8,  hour=23, minute=30))
     _scheduler.add_job(lambda: _finmind_financials_job(3), CronTrigger(month=11, hour=23, minute=30))
     _scheduler.add_job(lambda: _finmind_financials_job(4), CronTrigger(month=3,  hour=23, minute=30))
+
+    # 開盤前 4 步檢查：08:45（試撮 08:30 開始，留 15 分鐘讓家數穩定）
+    _scheduler.add_job(_premarket_job, CronTrigger(day_of_week='mon-fri', hour=8, minute=45))
 
     _scheduler.start()
     logger.info('Scheduler started')

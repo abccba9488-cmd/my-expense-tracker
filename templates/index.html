@@ -140,6 +140,16 @@
   <!-- 股票列表 -->
   <div id="list-view" class="view active">
     <div class="container">
+      <div class="card premarket-card hidden" id="premarket-card">
+        <div class="premarket-head" id="premarket-toggle" title="展開/收合">
+          <span class="taiex-label">開盤前檢查</span>
+          <span class="premarket-verdict" id="premarket-verdict"></span>
+          <span class="taiex-meta" id="premarket-time"></span>
+          <button class="premarket-refresh" id="premarket-refresh" title="重新抓取">↻</button>
+          <span class="taiex-caret">▾</span>
+        </div>
+        <div class="premarket-body" id="premarket-body"></div>
+      </div>
       <div class="card taiex-card hidden" id="taiex-card">
         <div class="taiex-head" id="taiex-toggle" title="展開/收合走勢圖">
           <span class="taiex-label">加權指數</span>
