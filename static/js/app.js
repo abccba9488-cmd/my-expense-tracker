@@ -427,7 +427,9 @@ function populateIndustryFilter() {
 function renderStockTable() {
   let data = state.currentMarket === 'all'
     ? state.allData
-    : state.allData.filter(s => s.market === state.currentMarket);
+    : state.currentMarket === 'ETF'
+      ? state.allData.filter(s => s.industry === 'ETF')
+      : state.allData.filter(s => s.market === state.currentMarket);
   if (state.currentIndustry !== 'all')
     data = data.filter(s => s.industry === state.currentIndustry);
 

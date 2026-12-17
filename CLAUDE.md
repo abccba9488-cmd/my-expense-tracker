@@ -114,7 +114,7 @@ backtest_force_kline.py  力道K線訊號回測腳本（僅本機CLI，不寫DB�
 backtest_chanlun_chippeak.py  纏論買點+籌碼峰VAL/VAH+營收飆股進出場模擬（僅本機CLI，不寫DB），見「纏論買點×籌碼峰回測」章節
 checklist.py    個股「投資檢查表」100 分制（營收15/EPS15/現金流15/負債15/業外10/股價異常20/後續追蹤10，85/70/50 對應 🔴🟠🟡🟢），`GET /api/stocks/<code>/checklist`，詳情頁 `#stock-checklist-card`。缺資料的項目不計入分母（`coverage` 標示可計分滿分）；金融保險業跳過負債項；業外項是用「業外損益占稅前比重」代理處分資產（沒有處分明細資料）
 premarket.py    開盤前 4 步檢查（美股/VIX 走 Yahoo spark、試撮走 TWSE MIS 逐股 `pz` vs `y`、台指期夜盤走期交所 futDataDown 盤後列），不寫 DB、記憶體快取；`GET /api/premarket`，首頁 `#premarket-card`，08:45 排程送 Windows 桌面通知＋寫 `premarket` log 讓開著的網頁也跳通知。Yahoo 刻意不走 `_get()`（瀏覽器式標頭會被 429）；MIS `getStatis.jsp` 在試撮時段是空的，所以逐股算家數（約 12 秒）
-intraday.py     開盤 15 分鐘（開高/開低＋第一根 5 分 K、累積成交值 vs 前一交易日同時刻推估全日量、09:00–09:15 高低點站上/跌破）＋收盤檢查（13:25 凍結指數 vs 13:30 收盤、收盤在當日高低區間的位置、上市 BFI82U＋上櫃 insti/summary 三大法人買賣超）。資料全走 TWSE `MI_5MINS_INDEX`（每 5 秒指數，09:00:00 那列是昨收）/`MI_5MINS`（累積成交金額，百萬元）。`GET /api/intraday/open|close`，首頁 `#intraday-open-card`/`#intraday-close-card`；不寫 DB。13:25:00 那列可能是單筆尖點（2026-12-16 見過），尾盤與日高低都排除 13:25–13:30 的模擬價
+intraday.py     開盤 15 分鐘（開高/開低＋第一根 5 分 K、累積成交值 vs 前一交易日同時刻推估全日量、09:00–09:15 高低點站上/跌破）＋收盤檢查（13:25 凍結指數 vs 13:30 收盤、收盤在當日高低區間的位置、上市 BFI82U＋上櫃 insti/summary 三大法人買賣超）。資料：收盤後走 TWSE `MI_5MINS_INDEX`（每 5 秒指數，09:00:00 那列是昨收）/`MI_5MINS`（累積成交金額，百萬元）——**這兩支盤中查不到（收盤後才公布）**，2026-12-17 第一次 09:16 排程因此被當成假日跳過；盤中改用 MIS `getStockInfo`（t00 的 `o`/`y`）＋`getChartOhlcStatis`（逐分鐘收盤 `c`、每分鐘成交金額 `s` 百萬元），回傳 `source` 標示來源。排程抓不到會每分鐘重試 3 次，仍失敗寫 failed log。`GET /api/intraday/open|close`，首頁 `#intraday-open-card`/`#intraday-close-card`；不寫 DB。13:25:00 那列可能是單筆尖點（2026-12-16 見過），尾盤與日高低都排除 13:25–13:30 的模擬價
 portfolio_risk.py  投資組合壓力測試（自選股整包風險分析），見「投資組合壓力測試」章節
 backtest_*.py   各策略回測，全部是獨立唯讀 CLI（不寫 DB、不經 Flask），結果輸出同名 *_result.json / *.log（不進 git）
 scheduler.py    APScheduler 排程（BackgroundScheduler，Asia/Taipei）
@@ -227,7 +227,7 @@ data/stocks.db         SQLite 資料庫（自動建立）
 
 | 資料 | 端點 | 格式 |
 |------|------|------|
-| 股票清單 | `isin.twse.com.tw/isin/C_public.jsp?strMode=2/4` | Big5 HTML，只取 `^\d{4}$` 代號 |
+| 股票清單 | `isin.twse.com.tw/isin/C_public.jsp?strMode=2/4` | Big5 HTML，只取純數字 4～5 碼代號（`crawler._CODE_RE`；2026-12-17 起含 00878 這類 5 碼 ETF，約 115 檔，產業欄＝`ETF`；帶英文字尾的 00679B/00981A 不收）。月營收、季報爬蟲跳過 `industry='ETF'`；新 ETF 的歷史股價用 `backfill_etf_prices.py` 補（`backfill.py --prices` 以日期判斷會跳過）。主表格有「ETF」篩選按鈕 |
 | TWSE 每日股價 | `twse.com.tw/exchangeReport/MI_INDEX?type=ALL` | JSON `tables[]`（2025+ 新格式）；漲跌方向為 HTML `color:red/green` |
 | TPEX 每日股價 | `tpex.org.tw/.../stk_wn1430_result.php?se=AL` | JSON `tables[0].data`（2025+ 新格式）；volume 單位為股 |
 | 月營收 | `mops.twse.com.tw/mops/api/t05st10_ifrs` | POST JSON；per-company；`data[0][1]`=當月營收，`data[3][1]`=年增率 |

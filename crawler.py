@@ -52,6 +52,11 @@ _req_count = 0
 _SESSION_REFRESH_EVERY = 80
 
 
+# Stocks and old ETFs are 4 digits; newer ETFs 5 digits (00878, added 2026-12-17).
+# Codes with a letter suffix (bond ETFs 00679B, active ETFs 00981A) stay excluded.
+_CODE_RE = re.compile(r'^\d{4,5}$')
+
+
 def _get_ua():
     return random.choice(_USER_AGENTS)
 
@@ -242,8 +247,8 @@ def crawl_stock_list():
                 code = m.group(1).strip()
                 name = m.group(2).strip()
 
-                # Only 4-digit numeric codes (regular stocks + ETFs)
-                if not re.match(r'^\d{4}$', code):
+                # 4-digit stocks/old ETFs + 5-digit numeric ETFs (00878); lettered codes (00679B) excluded
+                if not _CODE_RE.match(code):
                     continue
 
                 industry = cells[4].get_text(strip=True) if len(cells) > 4 else current_industry
@@ -321,7 +326,7 @@ def _parse_twse_tables(tables, trade_date):
             if not row or len(row) <= i_code:
                 continue
             code = str(row[i_code]).strip()
-            if not re.match(r'^\d{4}$', code):
+            if not _CODE_RE.match(code):
                 continue
 
             close = _parse_num(row[i_close]) if i_close < len(row) else None
@@ -381,7 +386,7 @@ def _parse_twse_mi_index(json_data, trade_date):
 
         for row in rows:
             code  = row[i_code].strip()
-            if not re.match(r'^\d{4}$', code):
+            if not _CODE_RE.match(code):
                 continue
             close = _parse_num(row[i_close])
             if close is None:
@@ -494,7 +499,7 @@ def _crawl_tpex_prices(date_str, trade_date):
         if not row or i_code < 0:
             continue
         code = str(row[i_code]).strip()
-        if not re.match(r'^\d{4}$', code):
+        if not _CODE_RE.match(code):
             continue
 
         close  = _parse_num(row[i_close])  if i_close  >= 0 and i_close  < len(row) else None
@@ -677,7 +682,8 @@ def crawl_monthly_revenue(year: int, month: int):
     _log('monthly_revenue', 'running', f'{year}/{month:02d}')
     db = SessionLocal()
     roc_year = year - 1911
-    stocks = db.query(Stock).all()
+    # ETFs have no revenue/financials: skip them instead of wasting MOPS requests
+    stocks = [s for s in db.query(Stock).all() if s.industry != 'ETF']
     total = 0
 
     try:
@@ -817,7 +823,8 @@ def crawl_quarterly_financials(year: int, quarter: int):
     """Crawl quarterly EPS and financials for all stocks from MOPS JSON API."""
     _log('quarterly', 'running', f'{year}Q{quarter}')
     db = SessionLocal()
-    stocks = db.query(Stock).all()
+    # ETFs have no revenue/financials: skip them instead of wasting MOPS requests
+    stocks = [s for s in db.query(Stock).all() if s.industry != 'ETF']
     total = 0
     roc_year = year - 1911
 
