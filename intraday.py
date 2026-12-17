@@ -16,6 +16,9 @@
 Sources (TWSE/TPEX, free, no token):
   - MI_5MINS_INDEX: TAIEX every 5s; the 09:00:00 row is the previous close
   - MI_5MINS: cumulative order/trade stats every 5s; col 7 = 累積成交金額(百萬)
+    Both are published only AFTER the close; intraday the same rows are built
+    from TWSE MIS 1-minute data (_mis_rows), so 15-minute high/low use minute
+    closes plus the open (intra-minute extremes are missed).
   - BFI82U / tpex insti/summary: published ~15:00 / ~15:30
 Nothing is written to the DB; cached in memory for _CACHE_TTL seconds.
 """
@@ -60,6 +63,38 @@ def _index_rows(d):
 def _value_rows(d):
     """{HH:MM:SS: 累積成交金額 (百萬元)} for day d."""
     return {r[0]: _num(r[7]) for r in _rows('afterTrading/MI_5MINS', d) if _num(r[7]) is not None}
+
+
+# MI_5MINS_INDEX / MI_5MINS are only published after the close ("沒有符合條件
+# 的資料" during trading — the 09:16 job on 2026-12-17 skipped as a holiday
+# because of it). Intraday, TWSE MIS is used instead: getStockInfo for the
+# real open/prev close, getChartOhlcStatis for 1-minute closes `c` and
+# per-minute trade value `s` (百萬元, same unit as MI_5MINS col 7).
+_MIS = 'https://mis.twse.com.tw/stock'
+
+
+def _mis_rows(d):
+    """(index_rows, value_rows) in the MI_5MINS_* shapes from MIS, minute
+    granularity; ([], {}) if MIS has no data for day d (holiday)."""
+    hdr = {'Referer': f'{_MIS}/index.jsp', 'Accept': 'application/json'}
+    _get(f'{_MIS}/index.jsp', timeout=20)
+    ts = int(time.time() * 1000)
+    info = (_get(f'{_MIS}/api/getStockInfo.jsp?ex_ch=tse_t00.tw&json=1&delay=0&_={ts}',
+                 headers=hdr, timeout=20).json().get('msgArray') or [{}])[0]
+    if info.get('d') != d.strftime('%Y%m%d') or not _num(info.get('o')):
+        return [], {}
+    chart = _get(f'{_MIS}/api/getChartOhlcStatis.jsp?ex=tse&ch=t00.tw&fqy=1&_={ts}',
+                 headers=hdr, timeout=20).json().get('ohlcArray') or []
+    idx = [('09:00:00', _num(info['y'])), ('09:00:01', _num(info['o']))]
+    vals, cum = {'09:00:00': 0.0}, 0.0
+    for r in chart:
+        t = f"{r['ts'][:2]}:{r['ts'][2:4]}:{r['ts'][4:6]}"
+        c, v = _num(r.get('c')), _num(r.get('s'))
+        if c:
+            idx.append((t, c))
+        cum += v or 0
+        vals[t] = cum
+    return idx, vals
 
 
 def _prev_day_values(today):
@@ -279,16 +314,24 @@ def build(kind='open', force=False):
             return c['data']
     now = datetime.now(_TZ)
     today = now.date()
+    idx, vals, source = [], {}, 'twse'
     try:
         idx = _index_rows(today)
     except Exception as e:
         logger.warning('intraday index fetch failed: %s', e)
-        idx = []
+    if len(idx) <= 1:
+        source = 'mis'
+        try:
+            idx, vals = _mis_rows(today)
+        except Exception as e:
+            logger.warning('intraday MIS fetch failed: %s', e)
+            idx, vals = [], {}
     trading = len(idx) > 1
     if kind == 'open':
-        vals = _safe(_value_rows, today) if trading else {}
-        if 'status' in vals:  # _safe error dict
-            vals = {}
+        if trading and source == 'twse':
+            vals = _safe(_value_rows, today)
+            if 'status' in vals:  # _safe error dict
+                vals = {}
         items = {
             'shape':  _safe(_open_shape, idx) if trading else _NA,
             'volume': _safe(_volume, today, vals) if trading else _NA,
@@ -302,7 +345,7 @@ def build(kind='open', force=False):
             'inst':     _safe(_institutional, today) if trading else _NA,
         }
         summary = _summary_close(items)
-    data = {'kind': kind, 'generated_at': now.strftime('%Y-%m-%d %H:%M:%S'), 'trading': trading,
+    data = {'kind': kind, 'generated_at': now.strftime('%Y-%m-%d %H:%M:%S'), 'trading': trading, 'source': source,
             'items': items, 'summary': summary}
     with _lock:
         _cache[kind] = {'ts': time.time(), 'data': data}

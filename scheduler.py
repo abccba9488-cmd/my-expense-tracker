@@ -259,10 +259,19 @@ def _intraday_job(kind):
     import intraday
     import premarket
     from crawler import _log
+    import time
     try:
-        data = intraday.build(kind, force=True)
-        if not data['trading']:
-            logger.info('intraday %s: no TAIEX data today (holiday?) — skip', kind)
+        # MIS often times out right after the open; retry before calling it a
+        # holiday (2026-12-17 the 09:16 run was silently skipped as one).
+        for attempt in range(4):
+            data = intraday.build(kind, force=True)
+            if data['trading']:
+                break
+            if attempt < 3:
+                time.sleep(60)
+        else:
+            logger.info('intraday %s: no TAIEX data after retries (holiday?) — skip', kind)
+            _log(f'intraday_{kind}', 'failed', '抓不到今日指數資料（假日或 MIS 逾時）')
             return
         title, body = intraday.notify_text(data)
         _log(f'intraday_{kind}', 'success', data['summary']['verdict'])
