@@ -66,18 +66,18 @@ C:\Users\user\anaconda3\python.exe -m py_compile app.py crawler.py   # Python �
 
 **改 `templates/*.html` 必須重啟伺服器才生效**（`debug=False`，Jinja 快取模板）；改 `static/js`／`static/css` 不用重啟（mtime 版號自動換網址）。詳見「籌碼峰」章節同名 gotcha。
 
-**Claude Code 內重啟伺服器**一律用 PowerShell 工具（不要用 Bash 跑 `start.bat`／`_server.bat`——`start` 分離出去的子行程會在工具呼叫結束時被回收），且同一個指令內先載入 `FINMIND_TOKEN`（原因見下方「排程」章節踩雷）：
+**Claude Code 內重啟伺服器**一律用 PowerShell 工具，並**經由 `explorer.exe` 啟動 `autostart_server.bat`**（不要用 Bash 跑 `start.bat`／`_server.bat`，也不要 `Start-Process python app.py`——兩者起的行程都屬於工具的行程樹，會被回收）：
 ```powershell
 $old = Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique
 foreach ($p in $old) { Stop-Process -Id $p -Force -Confirm:$false -ErrorAction Stop }
 Start-Sleep -Seconds 2
-foreach ($n in 'FINMIND_TOKEN','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID') { Set-Item "env:$n" ([Environment]::GetEnvironmentVariable($n,"User")) }
-Start-Process -FilePath "C:\Users\user\anaconda3\python.exe" -ArgumentList "app.py" -WorkingDirectory "C:\Users\user\Documents\claude\VSCode\stock-analysis" -WindowStyle Minimized
+# explorer launches it outside the tool's process tree, with the user env vars (setx) already loaded
+Start-Process explorer.exe -ArgumentList "C:\Users\user\Documents\claude\VSCode\stock-analysis\autostart_server.bat"
 $new = $null
-for ($i = 0; $i -lt 15 -and -not $new; $i++) { Start-Sleep -Seconds 2; $new = (Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue).OwningProcess }
+for ($i = 0; $i -lt 25 -and -not $new; $i++) { Start-Sleep -Seconds 2; $new = (Get-NetTCPConnection -LocalPort 5000 -State Listen -ErrorAction SilentlyContinue).OwningProcess }
 "old=$old new=$new"
 ```
-重啟前確認沒有正在跑、會呼叫本站 API 的背景工作（例如 `/rate-announcements`）。**最後印出的 new PID 必須存在且跟 old 不同**——2026-10-25 曾發生舊版指令的 `Stop-Process`（沒加 `-ErrorAction Stop`）沒殺掉舊行程又沒報錯，新行程照樣啟動但 5000 port 仍由舊行程服務、API 回的是舊程式碼結果；現在改成殺不掉就直接報錯，並輪詢等新行程真的開始監聽（冷啟動常超過 8 秒）才印 PID。**2026-12-12 又踩一次變形版**：腳本印出 `old=17084 new=12180` 看似成功，但 12180 其實是 12/4 開機自啟、一直佔著 5000 port 的舊行程（Windows 允許多個行程同時 bind 同一 port，`Get-NetTCPConnection` 當下只列出其中一個），新啟動的行程根本沒接手。重啟後一定要再跑 `Get-Process -Id $new | Select StartTime` 確認是剛剛啟動的；不是的話用 `Get-CimInstance Win32_Process -Filter "Name='python.exe'"` 找出所有 `app.py` 行程（看 CreationDate）全部殺掉再啟動。
+重啟前確認沒有正在跑、會呼叫本站 API 的背景工作（例如 `/rate-announcements`）。**最後印出的 new PID 必須存在且跟 old 不同**——2026-10-25 曾發生舊版指令的 `Stop-Process`（沒加 `-ErrorAction Stop`）沒殺掉舊行程又沒報錯，新行程照樣啟動但 5000 port 仍由舊行程服務、API 回的是舊程式碼結果；現在改成殺不掉就直接報錯，並輪詢等新行程真的開始監聽（冷啟動常超過 8 秒）才印 PID。**2026-12-12 又踩一次變形版**：腳本印出 `old=17084 new=12180` 看似成功，但 12180 其實是 12/4 開機自啟、一直佔著 5000 port 的舊行程（Windows 允許多個行程同時 bind 同一 port，`Get-NetTCPConnection` 當下只列出其中一個），新啟動的行程根本沒接手。重啟後一定要再跑 `Get-Process -Id $new | Select StartTime` 確認是剛剛啟動的；不是的話用 `Get-CimInstance Win32_Process -Filter "Name='python.exe'"` 找出所有 `app.py` 行程（看 CreationDate）全部殺掉再啟動。**2026-12-18 踩雷**：舊版指令用 `Start-Process python app.py` 起服務，12/17 18:28 重啟的服務 18:30 後就消失（被工具環境回收），隔天 08:45 開盤前檢查完全沒跑；12/18 同法啟動 40 秒內就不見。改經 `explorer.exe` 啟動 `autostart_server.bat` 後正常存活，且 explorer 的環境已含 `setx` 設定的 token，不必手動載入。重啟後隔一段時間再確認一次 PID 還在。
 
 **改了 `experts.py`／`chanlun.py` 等計分邏輯，一定要重啟伺服器**：在跑的 Flask 行程還是舊程式碼，`POST /api/crawler/run/expert_scores` 會用舊邏輯重算，而且每天 17:00 排程也會用舊邏輯把結果蓋回去。想不經伺服器直接重算（約 2 分鐘）：`C:\Users\user\anaconda3\python.exe -c "import experts; experts.compute_expert_scores()"`。
 

@@ -3,7 +3,11 @@
 backfill.py --prices skips any date that already has rows, so it can't fill
 newly added codes. This walks the trading dates already in daily_prices
 (taken from 0050), re-fetches TWSE MI_INDEX + TPEX quotes for each, and
-inserts only rows of 5-digit codes that are missing (INSERT OR IGNORE).
+writes only rows of 5-digit codes that are missing OR have change IS NULL
+(INSERT OR REPLACE). The latter are rows the separate "Soaring Stocks"
+project (scripts/step43_update_prices.py, yfinance) inserts into this DB for
+any code without history: they are dividend-ADJUSTED closes (00878
+2026-04-20: 22.32 vs the real 24.51) with no change, so they get replaced.
 No crawler_logs are written. Resumable: dates already complete are skipped.
 
     python backfill_etf_prices.py [--from 2025-01-01]
@@ -45,7 +49,8 @@ def main():
         db = SessionLocal()
         try:
             have = {c for (c,) in db.execute(text(
-                "SELECT stock_code FROM daily_prices WHERE date = :d AND length(stock_code) = 5"), {'d': str(ds)[:10]})}
+                "SELECT stock_code FROM daily_prices WHERE date = :d AND length(stock_code) = 5"
+                " AND change IS NOT NULL"), {'d': str(ds)[:10]})}
             need_twse = any(markets.get(c) == 'TWSE' for c in targets - have)
             need_tpex = any(markets.get(c) == 'TPEX' for c in targets - have)
             if not (need_twse or need_tpex):
@@ -60,7 +65,7 @@ def main():
                 _jitter(0.8)
             recs = [r for r in recs if r['stock_code'] in targets and r['stock_code'] not in have]
             if recs:
-                db.execute(DailyPrice.__table__.insert().prefix_with('OR IGNORE'), recs)
+                db.execute(DailyPrice.__table__.insert().prefix_with('OR REPLACE'), recs)
                 db.commit()
             total += len(recs)
             if i % 20 == 0 or i == len(dates):
